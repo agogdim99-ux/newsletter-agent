@@ -1,5 +1,5 @@
 """
-뉴스레터 에이전트 — 경제·부동산·AI·정책 소식을 매일 아침 다섯 건으로 요약
+뉴스레터 에이전트 — 부동산·주식·여행맛집 소식을 매일 아침 다섯 건으로 요약
 LangGraph 그래프: collect → select → report → verify → publish
 """
 
@@ -33,27 +33,26 @@ def get_client() -> OpenAI:
 #  소스 목록
 # ═══════════════════════════════════════════════════════
 RSS_SOURCES: dict[str, str] = {
-    # 경제
-    "연합뉴스 경제": "https://www.yna.co.kr/rss/economy.xml",
-    "매일경제": "https://www.mk.co.kr/rss/30100041/",
     # 부동산
     "매일경제 부동산": "https://www.mk.co.kr/rss/30200030/",
-    # AI
-    "AI타임스": "https://www.aitimes.com/rss/allArticle.xml",
-    "TechCrunch AI": "https://techcrunch.com/category/artificial-intelligence/feed/",
-    "OpenAI Blog": "https://openai.com/blog/rss.xml",
-    "Google AI Blog": "https://blog.google/technology/ai/rss/",
-    "The Verge AI": "https://www.theverge.com/rss/ai-artificial-intelligence/index.xml",
-    # 정책
-    "연합뉴스 정치": "https://www.yna.co.kr/rss/politics.xml",
+    "서울경제 부동산": "https://www.sedaily.com/rss/realestate",
+    "헤럴드경제 부동산": "https://biz.heraldcorp.com/rss/google/realestate",
+    "연합뉴스 경제": "https://www.yna.co.kr/rss/economy.xml",
+    # 주식·금융 (한국은행 발표 포함)
+    "서울경제 증권": "https://www.sedaily.com/rss/market",
+    "헤럴드경제 증권": "https://biz.heraldcorp.com/rss/google/stock",
+    "서울경제 금융": "https://www.sedaily.com/rss/finance",
+    "매일경제 증권": "https://www.mk.co.kr/rss/50200011/",
+    "뉴시스 경제": "https://www.newsis.com/RSS/economy.xml",
+    # 여행·맛집
+    "헤럴드경제 소비자": "https://biz.heraldcorp.com/rss/google/consumer",
+    "헤럴드경제 생활문화": "https://biz.heraldcorp.com/rss/google/culture",
+    "뉴시스 생활문화": "https://www.newsis.com/RSS/living.xml",
+    "연합뉴스 라이프": "https://www.yna.co.kr/rss/culture.xml",
+    "동아일보 생활": "https://rss.donga.com/culture.xml",
 }
 
-API_SOURCES: dict[str, dict] = {
-    "HF Papers": {
-        "url": "https://huggingface.co/api/daily_papers",
-        "min_upvotes": 10,
-    },
-}
+API_SOURCES: dict[str, dict] = {}
 
 # ═══════════════════════════════════════════════════════
 #  기사 한 건의 모양 & State
@@ -89,6 +88,9 @@ def now_kst() -> datetime:
     return datetime.now(KST)
 
 
+_HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; NewsletterBot/1.0)"}
+
+
 def strip_utm(url: str) -> str:
     """URL에서 utm_ 꼬리표를 뗀다."""
     parsed = urlparse(url)
@@ -121,7 +123,8 @@ def collect(state: NLState) -> dict:
     # RSS
     for name, url in RSS_SOURCES.items():
         try:
-            feed = feedparser.parse(url)
+            resp = requests.get(url, headers=_HEADERS, timeout=15)
+            feed = feedparser.parse(resp.content)
             if feed.bozo and not feed.entries:
                 skipped.append(name)
                 continue
@@ -206,14 +209,14 @@ class SelectionResult(BaseModel):
 
 
 CRITERIA = (
-    "당신은 경제·부동산·AI·정책 분야의 뉴스 편집자입니다. "
-    "독자는 한국에 사는 직장인으로, 매일 아침 5분 안에 꼭 알아야 할 소식을 원합니다.\n"
+    "당신은 부동산·주식·여행맛집 분야의 뉴스 편집자입니다. "
+    "독자는 한국에 사는 30~40대 직장인으로, 매일 아침 5분 안에 일상과 자산에 유용한 소식을 원합니다.\n"
     "기준:\n"
-    "1. 독자의 일상이나 자산에 직접 영향을 줄 소식을 우선합니다.\n"
-    "2. 업계 판도를 바꿀 수 있는 큰 뉴스를 우선합니다.\n"
-    "3. 같은 사건을 다루는 기사는 하나만 고릅니다.\n"
-    "4. 소스가 다양하면 더 좋습니다.\n"
-    "5. 경제·부동산·AI·정책 분야가 골고루 들어가면 좋습니다."
+    "1. 부동산: 집값, 전세, 청약 등 실생활에 직접 영향을 주는 소식을 우선합니다.\n"
+    "2. 주식: 오늘 주목할 만한 종목, 시장 동향, 재테크 소식을 우선합니다.\n"
+    "3. 여행·맛집: 새로운 여행지, 핫한 맛집, 가볼 만한 곳 소식을 우선합니다.\n"
+    "4. 같은 사건을 다루는 기사는 하나만 고릅니다.\n"
+    "5. 부동산·주식·여행맛집 세 분야가 골고루 들어가면 좋습니다."
 )
 
 
@@ -284,15 +287,15 @@ class DraftCard(BaseModel):
 
 
 WRITER_PROMPT = (
-    "당신은 경제·부동산·AI·정책 뉴스를 쉽게 풀어 쓰는 뉴스레터 작가입니다.\n"
-    "독자는 한국에 사는 직장인으로, 전문 용어에 익숙하지 않습니다.\n"
+    "당신은 부동산·주식·여행맛집 뉴스를 쉽고 실용적으로 풀어 쓰는 뉴스레터 작가입니다.\n"
+    "독자는 한국에 사는 30~40대 직장인으로, 바쁜 아침에 핵심만 빠르게 파악하고 싶어합니다.\n"
     "규칙:\n"
     "1. 반드시 한국어로 쓰세요.\n"
-    "2. 중학생도 이해할 수 있게 쉬운 말로 쓰세요. 어려운 단어는 풀어서 설명하세요.\n"
+    "2. 쉽고 친근한 말투로 쓰세요. 어려운 단어는 풀어서 설명하세요.\n"
     "3. 받은 요약에 없는 숫자, 이름, 날짜를 넣지 마세요.\n"
     "4. headline은 15자 안팎으로 핵심만 담으세요.\n"
     "5. summary는 한두 문장으로 무슨 일인지 쉽게 옮기세요.\n"
-    "6. why는 '나한테 왜 중요한데?'에 답하는 한 문장을 쓰세요."
+    "6. why는 '나한테 왜 흥미롭거나 중요한데?'에 답하는 한 문장을 쓰세요."
 )
 
 
@@ -421,15 +424,14 @@ def verify(state: NLState) -> dict:
 #  ⑤ 발행 노드
 # ═══════════════════════════════════════════════════════
 SOURCE_COLORS: dict[str, int] = {
-    "경제": 0x4CAF50,
-    "부동산": 0xFF9800,
-    "AI": 0x2196F3,
-    "정책": 0x9C27B0,
-    "HF": 0xFFD600,
-    "TechCrunch": 0x0A9E28,
-    "OpenAI": 0x10A37F,
-    "Google": 0x4285F4,
-    "Verge": 0xFA4B2A,
+    "부동산": 0xFF9800,   # 주황
+    "증권": 0x4CAF50,     # 초록
+    "경제": 0x4CAF50,     # 초록
+    "라이프": 0x00BCD4,   # 하늘
+    "생활": 0x00BCD4,     # 하늘
+    "연예": 0xE91E63,     # 핑크
+    "스타": 0xE91E63,     # 핑크
+    "문화": 0x9C27B0,     # 보라
 }
 
 
@@ -492,7 +494,7 @@ def _send_discord(embeds: list[dict], dry_run: bool = True) -> int | None:
 
     resp = requests.post(
         webhook_url,
-        json={"embeds": embeds[:10]},
+        json={"username": "오늘의 핫뉴스 봇 🔥", "embeds": embeds[:10]},
         timeout=15,
     )
     return resp.status_code
